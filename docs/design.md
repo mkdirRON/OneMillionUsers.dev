@@ -89,12 +89,7 @@ Each has an absolute ranking and a filter for each language. A player's best ent
 
 Based on the "new enemy" problem in section 2.2 of [Google's Zanzibar paper](https://storage.googleapis.com/gweb-research2023-media/pubtools/pdf/10683a8987dbf0c6d4edcafb9b4f05cc9de5974a.pdf) (2019).
 
-**The system (draft).** Groups contain people and other groups. Folders have viewers, who are people or groups. Files live in folders. The system has to:
-
-- add or remove a group's member
-- add or remove a folder's viewer
-- put a file in a folder
-- answer "can this person see this file?"
+**The system.** Groups contain people and other groups. Folders have viewers, who are people or groups. Files live in folders. The system accepts changes to these, and answers "can this person see this file?" The exact requests are in the [API contract](new-enemy-api.md).
 
 **The pressure.** More checks per second, groups nested more deeply, constant access changes, and one file that goes viral.
 
@@ -106,7 +101,7 @@ Based on the "new enemy" problem in section 2.2 of [Google's Zanzibar paper](htt
 - **Too many errors:** more than 1% of requests fail for 5 seconds during the climb.
 - **No recovery:** the system is still unhealthy 60 seconds after a kill.
 
-If a check overlaps with a change, or the change was never confirmed, either answer is accepted.
+If a check overlaps with a change, or any try at the change failed, either answer is accepted.
 
 ## The queue
 
