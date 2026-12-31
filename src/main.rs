@@ -2,27 +2,31 @@ use std::env;
 use std::error::Error;
 use std::process::ExitCode;
 
-use arena::probe::probe;
-use arena::target::Target;
+use arena::probe::{client, probe};
 
-fn main() -> ExitCode {
+#[tokio::main]
+async fn main() -> ExitCode {
     let Some(url) = env::args().nth(1) else {
         eprintln!("usage: arena <url>");
         return ExitCode::FAILURE;
     };
 
-    match run(&url) {
+    match run(&url).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error}");
+            // The top error only says that the request failed. The reason is underneath.
+            let mut reason: &dyn Error = &error;
+            while let Some(source) = reason.source() {
+                reason = source;
+            }
+            eprintln!("error: {error}: {reason}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(url: &str) -> Result<(), Box<dyn Error>> {
-    let target = Target::parse(url)?;
-    let result = probe(&target)?;
+async fn run(url: &str) -> reqwest::Result<()> {
+    let result = probe(&client()?, url).await?;
     println!("{} in {:.2?}", result.status, result.latency);
     Ok(())
 }
