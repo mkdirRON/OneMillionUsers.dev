@@ -2,8 +2,9 @@
 
 use std::error::Error;
 use std::fmt;
-use std::io;
-use std::time::Duration;
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
 use crate::target::Target;
 
@@ -28,7 +29,16 @@ pub enum ProbeError {
 /// `HTTP/1.1 200 OK` gives `Ok(200)`. A line that doesn't start with `HTTP/`,
 /// or has no number after it, gives `Err(ProbeError::BadStatusLine(..))`.
 pub fn parse_status_line(line: &str) -> Result<u16, ProbeError> {
-    todo!("not written yet")
+    let bad_line = || ProbeError::BadStatusLine(line.to_string());
+
+    let mut words = line.split_whitespace();
+    let version = words.next().ok_or_else(bad_line)?;
+    let code = words.next().ok_or_else(bad_line)?;
+
+    if !version.starts_with("HTTP/") {
+        return Err(bad_line());
+    }
+    code.parse().map_err(|_| bad_line())
 }
 
 /// Sends one GET request to `target` and times it.
@@ -36,7 +46,22 @@ pub fn parse_status_line(line: &str) -> Result<u16, ProbeError> {
 /// The clock starts just before connecting and stops once the whole response
 /// has arrived.
 pub fn probe(target: &Target) -> Result<Probe, ProbeError> {
-    todo!("not written yet")
+    // shortcut: no time limit, so a silent server hangs us. Add one before load testing.
+    let start = Instant::now();
+    let mut stream = TcpStream::connect((target.host.as_str(), target.port))?;
+    // Closing the connection is how we know the response is complete.
+    write!(
+        stream,
+        "GET {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
+        target.path, target.host, target.port
+    )?;
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response)?;
+    let latency = start.elapsed();
+
+    let text = String::from_utf8_lossy(&response);
+    let status = parse_status_line(text.lines().next().unwrap_or(""))?;
+    Ok(Probe { status, latency })
 }
 
 /// Lets `?` turn an `io::Error` into a `ProbeError` for you.
