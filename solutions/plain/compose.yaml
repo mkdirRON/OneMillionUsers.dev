@@ -1,0 +1,33 @@
+# Three servers, each with 512 MB and a processor core of its own.
+services:
+  # Server 1: the database.
+  db:
+    image: postgres:19
+    # Postgres needs fresh statistics to find the fast way to answer a check. By
+    # default it looks once a minute, but the traffic starts right after loading.
+    command: -c autovacuum_naptime=1s
+    environment:
+      # No password, because it can't be reached from outside this machine.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      # With an address, because it isn't ready for the apps until it listens there.
+      test: pg_isready -h 127.0.0.1 -U postgres
+      start_period: 60s
+      start_interval: 1s
+    cpuset: "0"
+    mem_limit: 512m
+
+  # Servers 2 and 3: the app. Both accept users' requests.
+  app-1: &app
+    build: .
+    environment:
+      DATABASE_URL: postgres://postgres@db
+    ports: ["127.0.0.1:8080:8080"]
+    cpuset: "1"
+    mem_limit: 512m
+  app-2:
+    <<: *app
+    ports: ["127.0.0.1:8081:8080"]
+    cpuset: "2"
