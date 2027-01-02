@@ -6,11 +6,10 @@ use std::io;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use reqwest::Client;
 use tokio::task::JoinSet;
 use tokio::time::interval;
 
-use crate::probe::{Probe, cause, probe};
+use crate::probe::cause;
 
 /// The latest we may send a request after it was due. Any later and the system
 /// isn't getting the traffic we promised, so the run doesn't count.
@@ -29,23 +28,50 @@ pub struct Report {
     pub lag: Duration,
 }
 
+/// Why a request failed.
+#[derive(Debug)]
+pub enum Failure {
+    /// The system gave no answer, or not one it's allowed to give.
+    Theirs(String),
+    /// Our own computer couldn't send it, so the run doesn't count.
+    Ours(String),
+}
+
+impl From<reqwest::Error> for Failure {
+    fn from(error: reqwest::Error) -> Self {
+        let cause = cause(&error);
+        if we_ran_out(&error) {
+            Failure::Ours(format!("we couldn't open a connection: {cause}"))
+        } else {
+            Failure::Theirs(cause.to_string())
+        }
+    }
+}
+
 /// Sends `rate` requests a second for `seconds`, then waits for the last answers.
+///
+/// `send` gets the number of each request and sends it. It returns a line for
+/// the log, and how long the request took.
 ///
 /// Requests keep going out on schedule while earlier ones are still waiting,
 /// because real users don't wait for each other.
 ///
 /// Stops with the reason if our own computer can't keep up. The run then says
 /// nothing about the system, so there is no report.
-pub async fn run(
-    client: &Client,
-    url: &str,
+pub async fn run<T, F>(
     rate: NonZeroU32,
     seconds: NonZeroU32,
-) -> Result<Report, String> {
+    mut send: impl FnMut(u64) -> F,
+) -> Result<(Report, Vec<T>), String>
+where
+    T: Send + 'static,
+    F: Future<Output = (T, Result<Duration, Failure>)> + Send + 'static,
+{
     let total = u64::from(rate.get()) * u64::from(seconds.get());
     let mut sent = 0;
     let mut waiting = JoinSet::new();
     let mut report = Report::default();
+    let mut log = Vec::new();
 
     // Requests give up after 1 second, so if nothing is answered, a second's
     // worth of them wait at once. Twice that leaves some to spare.
@@ -56,25 +82,26 @@ pub async fn run(
     loop {
         tokio::select! {
             due = schedule.tick(), if sent < total => {
-                let (client, url) = (client.clone(), url.to_string());
-                waiting.spawn(async move { (due.elapsed(), probe(&client, &url).await) });
+                let request = send(sent);
+                waiting.spawn(async move { (due.elapsed(), request.await) });
                 sent += 1;
             }
             Some(finished) = waiting.join_next() => {
-                let (lag, result) = finished.expect("sending a request never panics");
+                let (lag, (entry, result)) = finished.expect("sending a request never panics");
                 report.add(lag, result)?;
+                log.push(entry);
             }
             else => break,
         }
     }
 
     report.succeeded.sort_unstable();
-    Ok(report)
+    Ok((report, log))
 }
 
 impl Report {
     /// Adds one finished request, or says why our own computer spoiled the run.
-    fn add(&mut self, lag: Duration, result: reqwest::Result<Probe>) -> Result<(), String> {
+    fn add(&mut self, lag: Duration, result: Result<Duration, Failure>) -> Result<(), String> {
         if lag > MAX_LAG {
             return Err(format!(
                 "we sent a request {lag:.0?} late, and the limit is {MAX_LAG:?}"
@@ -83,15 +110,12 @@ impl Report {
         self.lag = self.lag.max(lag);
 
         let reason = match result {
-            Ok(probe) if (200..300).contains(&probe.status) => {
-                self.succeeded.push(probe.latency);
+            Ok(latency) => {
+                self.succeeded.push(latency);
                 return Ok(());
             }
-            Ok(probe) => format!("status {}", probe.status),
-            Err(error) if we_ran_out(&error) => {
-                return Err(format!("we couldn't open a connection: {}", cause(&error)));
-            }
-            Err(error) => cause(&error).to_string(),
+            Err(Failure::Ours(problem)) => return Err(problem),
+            Err(Failure::Theirs(reason)) => reason,
         };
         *self.failed.entry(reason).or_default() += 1;
         Ok(())
