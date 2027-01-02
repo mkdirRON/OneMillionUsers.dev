@@ -38,7 +38,7 @@ GET    /check?person=bob&file=layoffs               200   {"allowed": false}
 
 ## What the system promises
 
-1. **`204` means it's done.** Every check that starts after a `204` must reflect that change, whichever server gets the check. If the check overlaps with the change, either answer is fine.
+1. **`204` means it's done.** Every check that starts after a `204` must reflect that change, whichever server gets the check. If the check overlaps with the change, the answer may or may not reflect it.
 2. **Confirmed changes are never forgotten**, even when a server is killed.
 3. **Repeating a change is harmless.** Adding a member twice, or removing one who isn't there, still gives `204`.
 4. **Nothing needs creating first.** Using a new name creates it. A check on an unknown person or file gives `false`.
@@ -56,5 +56,5 @@ GET    /check?person=bob&file=layoffs               200   {"allowed": false}
 
 ## Still to decide
 
-- How many people, groups, folders and files to start with. We pick this by testing our own solution.
+- How many people, groups, folders and files to start with. The first version has about 6,600 people, 1,000 groups, 500 folders and 1,000 files. We pick the real numbers by testing our own solution.
 - The mix of traffic. First guess: 95 checks for every 5 changes.

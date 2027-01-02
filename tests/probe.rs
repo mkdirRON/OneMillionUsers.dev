@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use arena::probe::{Probe, TIME_LIMIT, client, probe};
+use reqwest::Method;
 
 const STEP: Duration = Duration::from_millis(100);
 
@@ -31,6 +32,20 @@ async fn times_the_whole_response() {
 
     let latency = send(&url).await.unwrap().latency;
     assert!(latency >= STEP * 2, "measured only {latency:?}");
+}
+
+#[tokio::test]
+async fn keeps_only_the_first_100_bytes_of_the_body() {
+    let sixty = "123456789 123456789 123456789 123456789 123456789 123456789 ";
+    let url = serve(&[
+        "HTTP/1.1 200 OK\r\nContent-Length: 180\r\n\r\n",
+        sixty,
+        sixty,
+        sixty,
+    ]);
+
+    let body = send(&url).await.unwrap().body;
+    assert_eq!(body, sixty.repeat(2).as_bytes()[..100]);
 }
 
 #[tokio::test]
@@ -76,7 +91,7 @@ async fn a_refused_connection_is_an_error() {
 }
 
 async fn send(url: &str) -> reqwest::Result<Probe> {
-    probe(&client().unwrap(), url).await
+    probe(&client().unwrap(), Method::GET, url).await
 }
 
 async fn gives_up_on_time(url: &str) {

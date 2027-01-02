@@ -100,6 +100,15 @@ Based on the "new enemy" problem in section 2.2 of [Google's Zanzibar paper](htt
 
 **The pressure.** More checks per second, groups nested more deeply, constant access changes, and one file that goes viral.
 
+**The traffic (draft).** One request in 20 is a change: a person or a team joins or leaves, or a file moves. The rest are checks, in four equal parts:
+
+- someone whose access changed in the last second
+- someone opening the viral file
+- someone opening a file from a group they're in
+- someone trying any file at all, usually one they can't see
+
+Every entry gets exactly the same requests, each sent to any of its servers. Some people have two ways into a folder, so losing one of them must not lock them out.
+
 **It breaks when:**
 
 - **Leak:** someone is let in after the system confirmed their access was removed.
@@ -108,7 +117,7 @@ Based on the "new enemy" problem in section 2.2 of [Google's Zanzibar paper](htt
 - **Too many errors:** more than 1% of requests fail for 5 seconds during the climb.
 - **No recovery:** the system is still unhealthy 60 seconds after a kill.
 
-If a check overlaps with a change, or any try at the change failed, either answer is accepted.
+**How we spot a wrong answer.** An answer is right if it was true at any moment between sending the check and getting the answer. A change that overlaps with the check may or may not show. Once any try at a change has failed, we can't be sure of that link again, so the rest of the run accepts it either way.
 
 ## The queue
 
@@ -136,6 +145,7 @@ A system that breaks during the simulation is Scored, not Failed: breaking is ho
 
 - The Scale board can't go higher than the simulator can. On a machine with 4 processors, it kept up with 40,000 requests a second while the system was healthy, and 10,000 while it was frozen. Against a very fast server, it gave out before the server did in 6 of 6 tries. With one sender per core and a connection limit, the server gave out first in 6 of 7.
 - A server never faces more than 1,000 requests at once, so we won't catch a system that would break from too many open connections.
+- We only catch a copy that runs behind if someone asks in time. At 1,000 requests a second, copies that were about 2 ms behind gave 7 wrong answers in 20 seconds, so a short run can miss a smaller delay.
 - Practice machines are smaller than the judge, so a practice run finds mistakes but doesn't predict a score.
 - The three servers share one machine's disk and operating system, so one can slow another, and the network between them is unrealistically fast. We add a small delay between them.
 - Killing the containers doesn't cut the power, so data that was written but not yet forced to disk survives the crash. Catching that needs a harsher test.
@@ -150,6 +160,7 @@ A single plain database with no caching never gives a stale answer. If it's also
 - Raise the climb by 10% at a time. Steps of 500 requests a second would take 33 minutes to reach 200,000, instead of 5.
 - Allow each player one waiting run, and let a newer entry replace it, so nobody can fill the queue.
 - Check answers after every stage, so a leak ends the run early.
+- Let whole departments join and leave. Today a change affects one person or one file, so working out everyone's access in advance is cheap.
 - Start with about 100,000 links between people, groups, folders and files. At 2,000 changes a second, a million would take 8 minutes to load.
 
 ## Build order

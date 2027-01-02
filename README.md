@@ -8,13 +8,24 @@ See the [version 1 design](docs/design.md) and the [diagrams](https://claude.ai/
 
 ## Where things stand
 
-The first piece is the simulator, as a command-line tool that runs on your own machine.
+The first piece is the simulator, as a command-line tool that runs on your own machine. It plays the first challenge, [The New Enemy](docs/new-enemy-api.md), at a steady rate and catches leaks and lockouts. Killing servers and raising the load come next.
 
 ## Commands
 
 ```
-cargo test                                            # run the tests
-cargo run --example demo_server                       # start a server to practise on
-cargo run --release -- http://127.0.0.1:8080 1000 60  # send it 1,000 requests a second for 60 seconds
-curl http://127.0.0.1:8080/freeze                     # freeze the server for 5 seconds
+cargo test                                  # run the tests
+cargo run --release --example demo_server   # start three servers to practise on
+curl http://127.0.0.1:8080/freeze           # freeze them for 5 seconds
+```
+
+Send them 1,000 requests a second for 60 seconds:
+
+```
+cargo run --release -- 1000 60 http://127.0.0.1:8080 http://127.0.0.1:8081 http://127.0.0.1:8082
+```
+
+To see a system break, start the servers so that they hear about each other's changes 100 ms late:
+
+```
+cargo run --release --example demo_server late
 ```
