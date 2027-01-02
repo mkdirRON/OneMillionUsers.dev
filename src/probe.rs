@@ -1,5 +1,6 @@
 //! Sends one request and times it.
 
+use std::error::Error;
 use std::time::{Duration, Instant};
 
 use reqwest::Client;
@@ -40,4 +41,13 @@ pub async fn probe(client: &Client, url: &str) -> reqwest::Result<Probe> {
         status: response.status().as_u16(),
         latency: start.elapsed(),
     })
+}
+
+/// The cause underneath an error. The error itself only says that the request failed.
+pub fn cause(error: &reqwest::Error) -> &(dyn Error + 'static) {
+    let mut cause: &(dyn Error + 'static) = error;
+    while let Some(deeper) = cause.source() {
+        cause = deeper;
+    }
+    cause
 }

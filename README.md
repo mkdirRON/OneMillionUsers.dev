@@ -13,7 +13,8 @@ The first piece is the simulator, as a command-line tool that runs on your own m
 ## Commands
 
 ```
-cargo test                          # run the tests
-cargo run -- http://localhost:8080  # time one request
-cargo run --example demo_server     # start a server to practise on
+cargo test                                            # run the tests
+cargo run --example demo_server                       # start a server to practise on
+cargo run --release -- http://127.0.0.1:8080 1000 60  # send it 1,000 requests a second for 60 seconds
+curl http://127.0.0.1:8080/freeze                     # freeze the server for 5 seconds
 ```
