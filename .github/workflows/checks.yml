@@ -18,3 +18,28 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  plain-solution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: solutions/plain
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -- -D warnings
+      - run: docker compose up --build --wait
+      - name: Play The New Enemy against it
+        working-directory: .
+        run: |
+          # Only a run that doesn't count is tried again. It says nothing about the solution.
+          for try in 1 2 3; do
+            cargo run --release --locked -- 500 10 http://127.0.0.1:8080 http://127.0.0.1:8081 > result.txt && break
+          done
+          cat result.txt
+          grep ", 0 failed" result.txt
+          grep "No leaks and no lockouts" result.txt
+      - if: failure()
+        run: docker compose logs --tail 50

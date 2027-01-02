@@ -72,6 +72,7 @@ Every run has the same stages **(draft)**:
 - The simulator runs one sender per CPU core and keeps at most 1,000 connections open to each server **(to build before the climb)**. Users still arrive on schedule. If every connection is busy they wait in line, and the wait counts as part of their time.
 - Every server is killed once, so nobody wins or loses by luck. It comes back with its stored data.
 - During the kills, slow answers and errors don't end the run, but the system has to be healthy again within 60 seconds.
+- The shared load is at least 1,000 requests a second **(draft)**, because some systems only fail to recover when they're busy. The first version of our plain solution was healthy again in half a second at 200 requests a second, but never at 1,000.
 - Users who get no answer within 1 second try another server, up to 3 times. This adds load exactly when a system is struggling.
 - Answers are checked against the log after the run, so checking can't slow the simulator down. A wrong answer cuts the run off at the moment it happened.
 
@@ -153,7 +154,17 @@ A system that breaks during the simulation is Scored, not Failed: breaking is ho
 
 ## Biggest risk
 
-A single plain database with no caching never gives a stale answer. If it's also fast enough, and recovers quickly enough when its server is killed, there's no tradeoff and the challenge is dull. We test this before building the website.
+**Tested: a plain database is not enough to win.** A single database with no caching never gives a stale answer. If it were also fast enough, there'd be no tradeoff and the challenge would be dull. So we built [one](../solutions/plain) and measured it on a machine with 4 processors:
+
+| | Our plain solution |
+|---|---|
+| Leaks and lockouts | None |
+| Breaks at | 8,000 to 10,000 requests a second, because the database has used up its CPU core |
+| Its database is killed and restarted | Healthy again within a second |
+
+A simple server that keeps everything in memory held 30,000 requests a second on less than half a core, and then our simulator gave out. So better designs have plenty of room.
+
+**Still open: one server that keeps everything in memory.** It has no copies either, so it never gives a stale answer. Copies on all three servers should beat it, because they have three times the CPU. If they don't, nobody has to face the new enemy problem. We test this as soon as the simulator can go further than one server can.
 
 ## Smaller changes for later (draft)
 
@@ -166,6 +177,6 @@ A single plain database with no caching never gives a stale answer. If it's also
 ## Build order
 
 1. The simulator as a command-line tool, with a small version of The New Enemy on three servers.
-2. Our own plain solution, to find out where it breaks. If it doesn't, we change the challenge.
+2. Our own plain solution, to find out where it breaks. Done: it breaks early enough to keep the challenge as it is.
 3. A few friends play, and we run the judge by hand.
 4. The website, queue and automatic judge.
