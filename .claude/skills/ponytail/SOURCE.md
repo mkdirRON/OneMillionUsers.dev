@@ -1,0 +1,1 @@
+Copied unchanged from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67/skills/ponytail). Text only. The plugin's status band and extra commands are left out.
