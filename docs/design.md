@@ -19,7 +19,7 @@ Player ──> Web app ──> Postgres (players, challenges, entries, runs)
 1. An invited player signs in with GitHub, reads the story and starts from a template repo.
 2. They build in GitHub Codespaces or their own editor, and practise with the same simulator the judge uses.
 3. They submit an exact commit. Repos stay private until the challenge closes **(draft)**.
-4. The judge builds the entry, runs the simulation and reports back.
+4. The judge builds the entry once, runs the simulation and reports back. Retries and final re-runs use the same build.
 5. The result appears on the leaderboards.
 
 ## What "system" means
@@ -36,7 +36,9 @@ We fix the requests it must answer, the promises it must keep and the servers it
 
 ## Three small servers (experiment)
 
-Each entry gets three simulated servers with 1 CPU and 512 MB of memory each **(draft)**. A simulated server is a group of containers that share one limit. All three run on the judge machine.
+Each entry gets three simulated servers. A simulated server is a group of containers that share 512 MB of memory **(draft)** and one CPU core that nothing else uses. When our test servers shared CPU time instead, swamping one of them made the others' slowest 1% five times slower.
+
+All three run on the judge machine, next to the simulator. We expect that machine to need about 8 cores: three for the servers, four for the simulator and one for everything else.
 
 We chose three over one because problems like The New Enemy come from copies of data that disagree, which can't happen on a single machine. It may not be permanent, so every run records:
 
@@ -60,12 +62,14 @@ Every run has the same stages **(draft)**:
 
 | Stage | What happens | Used for |
 |---|---|---|
-| 1. Shared load | Every entry faces the same fixed traffic | Latency, reliability |
+| 1. Shared load | Every entry faces the same gentle, fixed traffic, measured several times | Latency, reliability |
 | 2. Kills | Under the same traffic, each server is killed and restarted, one at a time | Fault tolerance |
 | 3. Climb | Load rises until the system breaks | Scale |
 
 - Traffic arrives on schedule even when the system is slow, because real users don't wait for each other.
-- If the simulator itself sends a request more than 50 ms late, or runs out of connections, the run is Closed and tried again **(draft)**. Otherwise we'd blame the system for our own problem.
+- If the simulator itself sends a request more than 50 ms late, or runs out of connections, the run is Closed and tried again. Otherwise we'd blame the system for our own problem.
+- The climb is the exception. If the simulator reaches its own limit there, the score is the last load the system held, shown as "or more". Otherwise the fastest systems would be Closed three times and never get a score.
+- The simulator runs one sender per CPU core and keeps at most 1,000 connections open to each server **(to build before the climb)**. Users still arrive on schedule. If every connection is busy they wait in line, and the wait counts as part of their time.
 - Every server is killed once, so nobody wins or loses by luck. It comes back with its stored data.
 - During the kills, slow answers and errors don't end the run, but the system has to be healthy again within 60 seconds.
 - Users who get no answer within 1 second try another server, up to 3 times. This adds load exactly when a system is struggling.
@@ -75,12 +79,14 @@ Every run has the same stages **(draft)**:
 
 | Board | Score |
 |---|---|
-| Scale | Highest load survived |
-| Latency | p99 response time under the shared load. Failed requests count as slower than any answer **(draft)** |
+| Scale | Highest load survived, marked "or more" if the simulator gave out first |
+| Latency | p99 response time under the shared load: the middle of several short measurements. Failed requests count as slower than any answer |
 | Reliability | Share of failed requests under the shared load |
 | Fault tolerance | Slowest recovery of the three kills |
 
-Each has an absolute ranking and a filter for each language. A player's best entry on each board counts **(draft)**. When a challenge closes, the top 5 on each board are run 3 more times and the middle score is final **(draft)**.
+A single latency measurement can be far off. For the same test server, single measurements ranged from 1.3 to 11.2 ms, while the middle of three ranged from 1.4 to 2.7 ms.
+
+Each board has an absolute ranking and a filter for each language. A player's best entry on each board counts **(draft)**. When a challenge closes, the top 5 on each board are run 3 more times and the middle score is final **(draft)**.
 
 ## First challenge: The New Enemy
 
@@ -114,7 +120,7 @@ The runs table is the queue, and the judge takes the oldest waiting run. A run i
 | Running | The judge says "still going" every 30 seconds | Scored, Failed or Closed |
 | Scored | The simulation finished, however far the system got | Nothing |
 | Failed | The player's system didn't build or start | No retry. The player sees the error and can submit again |
-| Closed | The judge went silent for 2 minutes, or the simulator couldn't keep up | A new run starts for the same entry. Late results are ignored |
+| Closed | The judge went silent for 2 minutes, or the simulator couldn't keep up before the climb | A new run starts with the same build. Late results are ignored |
 | Flagged | Runs of this entry have been Closed 3 times | A person looks into it |
 
 A system that breaks during the simulation is Scored, not Failed: breaking is how the game ends.
@@ -128,7 +134,9 @@ A system that breaks during the simulation is Scored, not Failed: breaking is ho
 
 ## Known limits
 
-- The Scale board can't go higher than the simulator can. On a machine with 4 processors, it kept up with 40,000 requests a second while the system was healthy, and 10,000 while it was frozen.
+- The Scale board can't go higher than the simulator can. On a machine with 4 processors, it kept up with 40,000 requests a second while the system was healthy, and 10,000 while it was frozen. Against a very fast server, it gave out before the server did in 6 of 6 tries. With one sender per core and a connection limit, the server gave out first in 6 of 7.
+- A server never faces more than 1,000 requests at once, so we won't catch a system that would break from too many open connections.
+- Practice machines are smaller than the judge, so a practice run finds mistakes but doesn't predict a score.
 - The three servers share one machine's disk and operating system, so one can slow another, and the network between them is unrealistically fast. We add a small delay between them.
 - Killing the containers doesn't cut the power, so data that was written but not yet forced to disk survives the crash. Catching that needs a harsher test.
 - One judge means a queue at the deadline: about 2.5 hours if 15 players submit at once and each run takes 10 minutes.
@@ -136,6 +144,13 @@ A system that breaks during the simulation is Scored, not Failed: breaking is ho
 ## Biggest risk
 
 A single plain database with no caching never gives a stale answer. If it's also fast enough, and recovers quickly enough when its server is killed, there's no tradeoff and the challenge is dull. We test this before building the website.
+
+## Smaller changes for later (draft)
+
+- Raise the climb by 10% at a time. Steps of 500 requests a second would take 33 minutes to reach 200,000, instead of 5.
+- Allow each player one waiting run, and let a newer entry replace it, so nobody can fill the queue.
+- Check answers after every stage, so a leak ends the run early.
+- Start with about 100,000 links between people, groups, folders and files. At 2,000 changes a second, a million would take 8 minutes to load.
 
 ## Build order
 
