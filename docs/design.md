@@ -65,6 +65,7 @@ Every run has the same stages **(draft)**:
 | 3. Climb | Load rises until the system breaks | Scale |
 
 - Traffic arrives on schedule even when the system is slow, because real users don't wait for each other.
+- If the simulator itself sends a request more than 50 ms late, or runs out of connections, the run is Closed and tried again **(draft)**. Otherwise we'd blame the system for our own problem.
 - Every server is killed once, so nobody wins or loses by luck. It comes back with its stored data.
 - During the kills, slow answers and errors don't end the run, but the system has to be healthy again within 60 seconds.
 - Users who get no answer within 1 second try another server, up to 3 times. This adds load exactly when a system is struggling.
@@ -75,7 +76,7 @@ Every run has the same stages **(draft)**:
 | Board | Score |
 |---|---|
 | Scale | Highest load survived |
-| Latency | p99 response time under the shared load |
+| Latency | p99 response time under the shared load. Failed requests count as slower than any answer **(draft)** |
 | Reliability | Share of failed requests under the shared load |
 | Fault tolerance | Slowest recovery of the three kills |
 
@@ -113,8 +114,8 @@ The runs table is the queue, and the judge takes the oldest waiting run. A run i
 | Running | The judge says "still going" every 30 seconds | Scored, Failed or Closed |
 | Scored | The simulation finished, however far the system got | Nothing |
 | Failed | The player's system didn't build or start | No retry. The player sees the error and can submit again |
-| Closed | The judge went silent for 2 minutes | A new run starts for the same entry. Late results are ignored |
-| Flagged | The judge has crashed 3 times on this entry | A person looks into it |
+| Closed | The judge went silent for 2 minutes, or the simulator couldn't keep up | A new run starts for the same entry. Late results are ignored |
+| Flagged | Runs of this entry have been Closed 3 times | A person looks into it |
 
 A system that breaks during the simulation is Scored, not Failed: breaking is how the game ends.
 
@@ -127,6 +128,7 @@ A system that breaks during the simulation is Scored, not Failed: breaking is ho
 
 ## Known limits
 
+- The Scale board can't go higher than the simulator can. On a machine with 4 processors, it kept up with 40,000 requests a second while the system was healthy, and 10,000 while it was frozen.
 - The three servers share one machine's disk and operating system, so one can slow another, and the network between them is unrealistically fast. We add a small delay between them.
 - Killing the containers doesn't cut the power, so data that was written but not yet forced to disk survives the crash. Catching that needs a harsher test.
 - One judge means a queue at the deadline: about 2.5 hours if 15 players submit at once and each run takes 10 minutes.
